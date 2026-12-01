@@ -21,6 +21,23 @@ pip install pandas
 # and place it in the repo root (it is gitignored).
 ```
 
+The GPG-006/007 run used `CurrentPopulationSurvey.csv` from the
+[course mirror of the Kaggle archive](https://jacekmatulewski.fizyka.umk.pl/dydaktyka/r/dane_kaggle/GenderPayGapDataset.zip).
+Its SHA-256 is `3d70143df0aee10de53aff3ed9fb7d544d73d297a05570c4ea0661ee44493767`.
+The file is ignored by Git and may also be placed in `data/`.
+
+For GPG-006/007, first run `notebooks/GPG-003_preprocessing.ipynb` and
+`notebooks/GPG-005_feature_engineering.ipynb` in that order. Then run
+`notebooks/GPG-006_baseline.ipynb` and `notebooks/GPG-007_modeling.ipynb`, or use:
+
+```bash
+python scripts/gpg_modeling.py baseline
+python scripts/gpg_modeling.py models
+```
+
+The modeling commands use only the GPG-005 training matrix. Validation metrics
+are saved in `docs/results/`; the GPG-003 test matrix is reserved for GPG-008.
+
 ## File Structure
 
 ```
@@ -58,8 +75,8 @@ pip install pandas
 | GPG-003 | Data Preprocessing | Tastemir (lead), Danis (design/review) | GPG-001 | GPG-002 | not started | [docs/GPG-003.md](docs/GPG-003.md) |
 | GPG-004 | Exploratory Data Analysis (EDA) | Tastemir (lead), Stanislav (stat. tests) | GPG-003 | — | not started | [docs/GPG-004.md](docs/GPG-004.md) |
 | GPG-005 | Feature Engineering | Danis + Stanislav | GPG-004 | — | in review | [docs/GPG-005.md](docs/GPG-005.md) |
-| GPG-006 | Baseline Model | Stanislav | GPG-005 | — | not started | [docs/GPG-006.md](docs/GPG-006.md) |
-| GPG-007 | Modeling (4+ models) | Stanislav (lead), Danis (code review) | GPG-006 | — | not started | [docs/GPG-007.md](docs/GPG-007.md) |
+| GPG-006 | Baseline Model | Stanislav | GPG-005 | — | done | [docs/GPG-006.md](docs/GPG-006.md) |
+| GPG-007 | Modeling (4+ models) | Stanislav (lead), Danis (code review) | GPG-006 | — | done | [docs/GPG-007.md](docs/GPG-007.md) |
 | GPG-008 | Model Evaluation & Tuning | Danis | GPG-007 | — | not started | [docs/GPG-008.md](docs/GPG-008.md) |
 | GPG-009 | Results & Conclusions | Danis (lead), everyone contributes | GPG-008 | — | not started | [docs/GPG-009.md](docs/GPG-009.md) |
 | GPG-010 | Slides (10–15 slides) | Tastemir (lead) | — | GPG-011 | not started | [docs/GPG-010.md](docs/GPG-010.md) |

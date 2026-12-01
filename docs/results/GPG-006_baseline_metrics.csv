@@ -1,0 +1,2 @@
+model,fit_rows,validation_rows,n_features,fit_seconds,train_mae,train_rmse,train_r2,validation_mae,validation_rmse,validation_r2
+linear_regression,220343,55086,98,0.5029424170024868,0.353280976844425,0.4601370710938398,0.4262452063226535,0.35122753775582866,0.45793312162423105,0.43194231726184984
