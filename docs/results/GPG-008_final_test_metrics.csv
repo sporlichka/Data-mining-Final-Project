@@ -1,0 +1,2 @@
+model,train_rows,test_rows,n_features,fit_seconds,params,train_mae,train_rmse,train_r2,test_mae,test_rmse,test_r2
+hist_gradient_boosting_final,275429,68858,98,12.905699899987667,"{""min_samples_leaf"": 50, ""max_leaf_nodes"": 31, ""max_iter"": 200, ""learning_rate"": 0.08, ""l2_regularization"": 10.0}",0.3300742525150241,0.4323234214822515,0.4935501419852496,0.33288721523262804,0.43698386764322233,0.4800039557452458
