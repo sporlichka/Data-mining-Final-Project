@@ -16,6 +16,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import KFold, ParameterSampler, train_test_split
@@ -259,6 +260,144 @@ def run_final_evaluation(processed: Path = PROCESSED, model_dir: Path = MODEL_DI
     return table
 
 
+def edu_group(frame: pd.DataFrame) -> pd.Series:
+    """Below bachelor's / Bachelor's / Advanced, matching GPG-003's edu_group (from ba/adv)."""
+    group = pd.Series("Below bachelor's", index=frame.index)
+    group[frame["ba"] == 1] = "Bachelor's"
+    group[frame["adv"] == 1] = "Advanced degree"
+    return group
+
+
+SURVEY_YEARS = [1981, 1990, 1999, 2007, 2009, 2011, 2013]
+
+
+def decode_year(scaled_year: pd.Series) -> pd.Series:
+    """GPG-003 standardized `year`; map its 7 distinct scaled values back to real survey
+    years (order-preserving, since StandardScaler is monotonic) for readable grouping."""
+    rank = scaled_year.rank(method="dense").astype(int) - 1
+    return rank.map(dict(enumerate(SURVEY_YEARS)))
+
+
+def run_results_analysis(processed: Path = PROCESSED, model_dir: Path = MODEL_DIR, results: Path = RESULTS,
+                          n_repeats: int = 5, top_k: int = 20):
+    """GPG-009: on the sealed GPG-003 test file and the already-fitted final model, compute
+    (1) permutation feature importance, (2) grouped error analysis (by sex/education/year),
+    (3) a model-based gender-gap decomposition (actual vs a female->male counterfactual), and
+    (4) a handful of best/worst individual predictions. Reads the test set once; does not refit."""
+    bundle_path = model_dir / "gpg_final_model.joblib"
+    if not bundle_path.is_file():
+        raise FileNotFoundError(f"Missing {bundle_path}. Run `python scripts/gpg_modeling.py final` first.")
+    bundle = joblib.load(bundle_path)
+    model, features, target = bundle["model"], bundle["features"], bundle["target"]
+    weight_col = json.loads((processed / "model_features_fe.json").read_text())["weight"]
+
+    test_path = processed / "cps_model_test_fe.csv.gz"
+    frame = pd.read_csv(test_path)
+    x = frame[features].to_numpy(dtype=np.float32, copy=True)
+    y = frame[target].to_numpy(dtype=np.float64)
+    weights = frame[weight_col].to_numpy(dtype=np.float64)
+
+    results.mkdir(parents=True, exist_ok=True)
+
+    # 1. Permutation importance (weighted RMSE increase when a feature is shuffled).
+    perm = permutation_importance(
+        model, x, y, sample_weight=weights, scoring="neg_root_mean_squared_error",
+        n_repeats=n_repeats, random_state=SEED, n_jobs=-1,
+    )
+    importance = pd.DataFrame({
+        "feature": features,
+        "importance_mean": perm.importances_mean,
+        "importance_std": perm.importances_std,
+    }).sort_values("importance_mean", ascending=False)
+    importance.head(top_k).to_csv(results / "GPG-009_feature_importance.csv", index=False)
+
+    # 1b. Same, split by sex (RQ4: does importance ranking differ for men vs women?).
+    is_female = x[:, features.index("female")] == 1
+    by_sex_rows = []
+    for label, mask_np in (("men", ~is_female), ("women", is_female)):
+        perm_sex = permutation_importance(
+            model, x[mask_np], y[mask_np], sample_weight=weights[mask_np],
+            scoring="neg_root_mean_squared_error", n_repeats=n_repeats, random_state=SEED, n_jobs=-1,
+        )
+        sex_importance = pd.DataFrame({
+            "feature": features, "importance_mean": perm_sex.importances_mean, "sex": label,
+        }).sort_values("importance_mean", ascending=False)
+        by_sex_rows.append(sex_importance.head(top_k))
+    pd.concat(by_sex_rows, ignore_index=True).to_csv(results / "GPG-009_feature_importance_by_sex.csv", index=False)
+
+    # 2. Grouped error analysis.
+    predicted = model.predict(x)
+    residual = y - predicted
+    frame = frame.assign(predicted=predicted, residual=residual, abs_error=np.abs(residual))
+    frame["edu_group"] = edu_group(frame)
+    frame["sex_label"] = np.where(frame["female"] == 1, "women", "men")
+    frame["survey_year"] = decode_year(frame["year"])
+
+    def _grouped(by):
+        out = []
+        for key, part in frame.groupby(by):
+            w = part["sample_weight"].to_numpy()
+            out.append({
+                by: key, "n": len(part),
+                "mae": mean_absolute_error(part["ln_realhrwage"], part["predicted"], sample_weight=w),
+                "rmse": np.sqrt(mean_squared_error(part["ln_realhrwage"], part["predicted"], sample_weight=w)),
+                "mean_bias": np.average(part["residual"], weights=w),
+            })
+        return pd.DataFrame(out)
+
+    grouped = pd.concat([
+        _grouped("sex_label").assign(group_by="sex"),
+        _grouped("edu_group").assign(group_by="education"),
+        _grouped("survey_year").assign(group_by="year"),
+    ], ignore_index=True)
+    grouped.to_csv(results / "GPG-009_error_analysis.csv", index=False)
+
+    # 3. Model-based gender-gap decomposition: actual gap vs a female->male counterfactual
+    # (flip `female` to 0 for women, keep every other feature fixed, re-predict).
+    women_mask = frame["female"] == 1
+    women_x = x[women_mask.to_numpy()]
+    women_w = weights[women_mask.to_numpy()]
+    female_col = features.index("female")
+    counterfactual_x = women_x.copy()
+    counterfactual_x[:, female_col] = 0
+    women_actual_pred = model.predict(women_x)
+    women_counterfactual_pred = model.predict(counterfactual_x)
+
+    men_mask = ~women_mask
+    men_actual = y[men_mask.to_numpy()]
+    men_w = weights[men_mask.to_numpy()]
+    women_actual = y[women_mask.to_numpy()]
+
+    raw_log_gap = np.average(men_actual, weights=men_w) - np.average(women_actual, weights=women_w)
+    model_predicted_gap = np.average(model.predict(x[men_mask.to_numpy()]), weights=men_w) - \
+        np.average(women_actual_pred, weights=women_w)
+    counterfactual_gap = np.average(women_counterfactual_pred, weights=women_w) - \
+        np.average(women_actual_pred, weights=women_w)
+    explained_gap = model_predicted_gap - counterfactual_gap
+
+    decomposition = pd.DataFrame([{
+        "raw_log_gap": raw_log_gap,
+        "raw_gap_pct": (np.exp(raw_log_gap) - 1) * 100,
+        "model_predicted_log_gap": model_predicted_gap,
+        "counterfactual_unexplained_log_gap": counterfactual_gap,
+        "counterfactual_unexplained_pct": (np.exp(counterfactual_gap) - 1) * 100,
+        "explained_log_gap": explained_gap,
+        "explained_share_of_model_gap": explained_gap / model_predicted_gap,
+        "n_women": int(women_mask.sum()), "n_men": int(men_mask.sum()),
+    }])
+    decomposition.to_csv(results / "GPG-009_gap_decomposition.csv", index=False)
+
+    # 4. A few concrete best/worst individual predictions for discussion.
+    display_cols = ["female", "sex_label", "survey_year", "edu_group", "ln_realhrwage", "predicted",
+                     "residual", "abs_error", "sample_weight"]
+    worst = frame.nlargest(10, "abs_error")[display_cols]
+    best = frame.nsmallest(10, "abs_error")[display_cols]
+    examples = pd.concat([worst.assign(kind="worst"), best.assign(kind="best")], ignore_index=True)
+    examples.to_csv(results / "GPG-009_prediction_examples.csv", index=False)
+
+    return importance, grouped, decomposition, examples
+
+
 def run(mode: str = "models", processed: Path = PROCESSED,
         model_dir: Path = MODEL_DIR, results: Path = RESULTS):
     """Fit baseline or four fixed models; return comparable train/validation metrics."""
@@ -306,7 +445,7 @@ def run(mode: str = "models", processed: Path = PROCESSED,
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("baseline", "models", "tune", "final"))
+    parser.add_argument("mode", choices=("baseline", "models", "tune", "final", "results"))
     parser.add_argument("--n-iter", type=int, default=10, help="tune mode: search candidates")
     parser.add_argument("--n-splits", type=int, default=3, help="tune mode: CV folds inside fit_idx")
     parser.add_argument("--regularized", action="store_true",
@@ -320,5 +459,12 @@ if __name__ == "__main__":
         print(comparison.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     elif args.mode == "final":
         print(run_final_evaluation().to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+    elif args.mode == "results":
+        importance, grouped, decomposition, _ = run_results_analysis()
+        print(importance.head(15).to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+        print()
+        print(grouped.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+        print()
+        print(decomposition.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     else:
         print(run(args.mode).to_string(index=False, float_format=lambda v: f"{v:.4f}"))

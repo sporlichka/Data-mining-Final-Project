@@ -1,0 +1,2 @@
+raw_log_gap,raw_gap_pct,model_predicted_log_gap,counterfactual_unexplained_log_gap,counterfactual_unexplained_pct,explained_log_gap,explained_share_of_model_gap,n_women,n_men
+0.26533158704991244,30.386324827441193,0.26322202657094396,0.1729527872346983,18.8809976752635,0.09026923933624564,0.3429395347805977,33675,35183
