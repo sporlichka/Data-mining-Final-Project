@@ -120,7 +120,7 @@ Windows it needs native GTK/Pango libraries that aren't installable via `pip` al
 | GPG-007 | Modeling (4+ models) | Stanislav (lead), Danis (code review) | GPG-006 | — | done | [docs/GPG-007.md](docs/GPG-007.md) |
 | GPG-008 | Model Evaluation & Tuning | Danis | GPG-007 | — | done | [docs/GPG-008.md](docs/GPG-008.md) |
 | GPG-009 | Results & Conclusions | Danis (lead), everyone contributes | GPG-008 | — | done | [docs/GPG-009.md](docs/GPG-009.md) |
-| GPG-010 | Slides (10–15 slides) | Tastemir (lead) | GPG-009 | GPG-011 | not started | [docs/GPG-010.md](docs/GPG-010.md) |
+| GPG-010 | Slides (10–15 slides) | Tastemir (lead) | GPG-009 | GPG-011 | done | [docs/GPG-010.md](docs/GPG-010.md) |
 | GPG-011 | Project Report (5–8 pages) | everyone together | GPG-009 | GPG-010 | done | [docs/GPG-011.md](docs/GPG-011.md), [docs/GPG-011_report.md](docs/GPG-011_report.md) |
 | GPG-012 | README + Reproducibility | Danis | — | — | in progress | this file (`README.md`) |
 | GPG-013 | Contribution Statement | everyone together | GPG-012 | — | in progress | [docs/GPG-013.md](docs/GPG-013.md) |
